@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 
 from . import runtime
-from .backend import attention as attention_backend
 from .backend import weights
 
 MESH_SUFFIXES = {".glb", ".gltf", ".ply", ".stl", ".obj"}

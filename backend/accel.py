@@ -67,8 +67,3 @@ def compile_modules(modules, mode):
             print("[Hi3D] torch.compile unavailable: " + str(error), flush=True)
             out.append(module)
     return out
-
-
-def graph_hints():
-    """Environment tweaks that help CUDA graph capture on Windows."""
-    os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
