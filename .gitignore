@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+
+# Build artifacts
+build/
+dist/
+
+# Local caches, logs, editor leftovers
+.cache/
+*.log
+*.tmp
+*.bak
+*~
+
+# Weights / model files are not shipped with the plugin
+*.safetensors
+*.ckpt
+*.pth
+*.onnx
+/models/
+
+# Test and run output
+tests/test_out/
+out/
+outputs/
+
+# OS junk
+Thumbs.db
+.DS_Store
