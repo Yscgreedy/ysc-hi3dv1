@@ -42,19 +42,6 @@ class SDPACompat:
         )
 
     @classmethod
-    def flash_attn_varlen_func(cls, q, k, v, cu_q, cu_k, max_q, max_k, dropout_p=0.0,
-                               softmax_scale=None, causal=False, **kw):
-        if dropout_p or causal or kw:
-            raise ValueError("Hi3D attention only uses plain packed varlen calls")
-        try:
-            return cls._sage(q, k, v, cu_q, cu_k, max_q, max_k, softmax_scale)
-        except Exception as error:
-            if not cls._warned:
-                print('[Hi3D] sageattention unavailable here, falling back to SDPA: ' + str(error)[:200], flush=True)
-                cls._warned = True
-            return SDPACompat.flash_attn_varlen_func(q, k, v, cu_q, cu_k, max_q, max_k, dropout_p, softmax_scale, causal, **kw)
-
-    @classmethod
     def flash_attn_varlen_qkvpacked_func(cls, qkv, cu_seqlens, max_seqlen, dropout_p=0.0,
                                          softmax_scale=None, causal=False, **kw):
         if dropout_p or causal or kw:
