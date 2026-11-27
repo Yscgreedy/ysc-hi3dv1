@@ -1,37 +1,29 @@
-"""Pipeline lifecycle for Hi3D v1.0 inside ComfyUI."""
+"""Pipeline lifecycle for Hi3D v1.0 inside ComfyUI.
+
+Building, caching and releasing live in pipeline_factory.py, the progress ticks in
+run_progress.py.  What stays here is the node-facing surface: where the weights are,
+how a ComfyUI image and mesh turn into what the pipeline reads, and the one call
+that runs it.
+"""
 from __future__ import annotations
 
-import gc
 import json
-import tempfile
 import threading
 import time
 from pathlib import Path
 
 import numpy as np
 
-from .backend import accel, attention, offload, quant, sparse, weights
+from .backend import weights
+from .pipeline_factory import (  # noqa: F401  re-exported for the tests and the node
+    _CACHE,
+    PipelineBuilder,
+    PipelineConfig,
+    _drop_backends,
+)
+from .run_progress import RunProgress
 
-PASS_COUNT = {512: 1, 1024: 2, 1536: 3}
-
-_CACHE = {}
-_CACHE_LOCK = threading.Lock()
 _RUN_LOCK = threading.Lock()
-
-
-def _drop_backends():
-    """Undo the process-wide backend swaps once no cached pipeline still needs them.
-
-    attention.py rewrites the model attention hooks and sparse.py replaces spconv in
-    sys.modules; both stay live while a cached pipeline can still run, because the
-    1024 transformer is built lazily during the run and binds whatever is live then.
-    """
-    with _CACHE_LOCK:
-        if _CACHE:
-            return
-    sparse.uninstall()
-    attention.restore()
-
 
 def default_root():
     import folder_paths
@@ -126,147 +118,49 @@ def to_mesh_value(mesh):
         faces=torch.as_tensor(np.asarray(mesh.faces, dtype=np.int64)).unsqueeze(0),
     )
 
-
 class Pipeline:
+    """The object a node holds: a config, the pipeline it produced, and refine()."""
+
     def __init__(self, root, layout="auto", sparse_backend="auto", attention_backend="sdpa",
                  accel_mode="off", offload=True, keep_loaded=False, scheduler_name="heun",
                  token_scale=1.0, face_target=1000000, weight_dtype="fp16"):
-        self.root = Path(root)
-        self.layout = weights.detect_layout(self.root) if layout == "auto" else layout
-        self.sparse_backend = sparse_backend
-        self.attention_backend = attention_backend
-        self.accel_mode = accel_mode
-        self.offload = bool(offload)
-        self.keep_loaded = bool(keep_loaded)
-        self.scheduler_name = scheduler_name
-        self.token_scale = float(token_scale)
-        self.face_target = int(face_target)
-        self.weight_dtype = str(weight_dtype or "fp16")
+        root = Path(root)
+        self.config = PipelineConfig(
+            root=root,
+            layout=weights.detect_layout(root) if layout == "auto" else layout,
+            sparse_backend=sparse_backend,
+            attention_backend=attention_backend,
+            accel_mode=accel_mode,
+            offload=bool(offload),
+            keep_loaded=bool(keep_loaded),
+            scheduler_name=scheduler_name,
+            token_scale=float(token_scale),
+            face_target=int(face_target),
+            weight_dtype=str(weight_dtype or "fp16"),
+        )
+        self._builder = PipelineBuilder(self.config)
         self._pipe = None
-        self._key = None
-
-    def _install_backend(self):
-        changed = False
-        if self.sparse_backend == "torch":
-            changed = sparse.install(force=True)
-        else:
-            # "spconv" and "auto" both want the real module; an earlier run in this
-            # process may have left the pure-PyTorch shim in sys.modules.
-            changed = sparse.uninstall()
-            try:
-                import spconv  # noqa: F401
-            except ImportError:
-                if self.sparse_backend == "spconv":
-                    print("[Hi3D] spconv unavailable; using the pure-PyTorch sparse backend", flush=True)
-                changed = sparse.install(force=True) or changed
-        if changed:
-            # Cached pipelines were built against the other backend's modules.
-            with _CACHE_LOCK:
-                _CACHE.clear()
 
     def _cache_key(self):
-        """Identity of a loaded pipeline; its attention backend is part of it."""
-        return (
-            str(self.root), self.layout, self.sparse_backend, self.attention_backend,
-            self.accel_mode, self.offload, self.scheduler_name, self.weight_dtype,
-        )
+        return self._builder.cache_key()
 
     def _load(self, interrupt):
-        self._install_backend()
-        attention.install(self.attention_backend)
-        key = self._cache_key()
-        with _CACHE_LOCK:
-            cached = _CACHE.get(key)
-            if cached is not None:
-                print("[Hi3D] reuse cached pipeline", flush=True)
-                self._pipe = cached
-                return cached
-        try:
-            return self._build(key, interrupt)
-        except BaseException:
-            _drop_backends()
-            raise
+        """The cached pipeline, or a build.  _build stays overridable for tests."""
+        return self._builder.load(interrupt, self._build)
 
     def _build(self, key, interrupt):
-        import torch
-        import comfy.model_management as mm
-        from hi3d_sparc3d.pipelines.sparc3d_pipeline import Sparc3DPipeline
-
-        require = weights.missing(self.root, self.layout)
-        if require:
-            raise FileNotFoundError("Hi3D weights incomplete: " + ", ".join(require[:4]))
-        device = mm.get_torch_device()
-        print(f"[Hi3D] loading ({self.layout} layout, sparse={self.sparse_backend}, attention={self.attention_backend}, dtype={self.weight_dtype})", flush=True)
-        started = time.perf_counter()
-        cache_root = Path(tempfile.gettempdir()) / "hi3d_encoders"
-        cache_root.mkdir(parents=True, exist_ok=True)
-        with torch.inference_mode(False), torch.no_grad(), torch.random.fork_rng(devices=[]):
-            transformer, load_1024, vae, conditioner, scheduler = weights.load_components(self.root, self.layout, cache_root, self.scheduler_name)
-            if self.weight_dtype == "fp8_e4m3fn":
-                quant.quantize_transformer_blocks(transformer)
-                raw_load_1024 = load_1024
-
-                def load_1024_fp8():
-                    m = raw_load_1024()
-                    quant.quantize_transformer_blocks(m)
-                    return m
-
-                load_1024 = load_1024_fp8
-            interrupt()
-            pipe = Sparc3DPipeline(
-                transformer_512=transformer,
-                vae=vae,
-                conditioner=conditioner,
-                scheduler=scheduler,
-                transformer_1024_loader=load_1024,
-            )
-            if self.accel_mode not in ("off", "", None) and not accel.ensure_msvc():
-                print("[Hi3D] torch.compile needs cl.exe (MSVC) on PATH; falling back", flush=True)
-                self.accel_mode = "off"
-            if self.accel_mode not in ("off", "", None):
-                transformer, vae, conditioner = accel.compile_modules(
-                    [transformer, vae, conditioner], self.accel_mode
-                )
-                pipe.transformer_512 = transformer
-                pipe.vae = vae
-                pipe.conditioner = conditioner
-            interrupt()
-            if self.offload:
-                offload.PhaseOffload(pipe, device).install()
-            else:
-                pipe.to(device)
-        print(f"[Hi3D] ready in {time.perf_counter() - started:.1f}s", flush=True)
-        with _CACHE_LOCK:
-            _CACHE[key] = pipe
-        self._pipe = pipe
-        return pipe
+        self._pipe = self._builder.build(key, interrupt)
+        return self._pipe
 
     def release(self):
         pipe, self._pipe = self._pipe, None
-        if pipe is None:
-            return
-        with _CACHE_LOCK:
-            for key in [k for k, v in _CACHE.items() if v is pipe]:
-                _CACHE.pop(key, None)
-        try:
-            from accelerate.hooks import remove_hook_from_module
-
-            for module in (pipe.conditioner, pipe.transformer_512, pipe._transformer_1024, pipe.vae):
-                if module is not None:
-                    remove_hook_from_module(module, recurse=True)
-                    module.cpu()
-        except Exception as error:
-            print("[Hi3D] release warning: " + str(error), flush=True)
-        del pipe
-        gc.collect()
-        _drop_backends()
+        self._builder.release(pipe)
 
     def refine(self, image, coarse, resolution, steps, seed,
                start_resolution="auto", preserve_coarse_transform=False,
                min_component_ratio=0.005, cfg_min_t=0.7):
         import torch
         import comfy.model_management as mm
-        from comfy.utils import ProgressBar
 
         if not torch.cuda.is_available():
             raise RuntimeError("Hi3D needs an NVIDIA CUDA device")
@@ -276,15 +170,9 @@ class Pipeline:
         start_res_arg = None if start_resolution in ("auto", None, "") else int(start_resolution)
         if start_res_arg == 128 and int(resolution) < 1024:
             raise ValueError("start_resolution=128 requires resolution >= 1024")
-        effective_passes = PASS_COUNT[resolution] - (1 if start_res_arg == 128 else 0)
-        total = steps * effective_passes
-        bar = ProgressBar(total)
-        bar.update_absolute(0, total)
-        interrupt = mm.throw_exception_if_processing_interrupted
-
-        def on_progress(event):
-            interrupt()
-            bar.update_absolute(event.pass_index * steps + event.step, total)
+        progress = RunProgress(steps, resolution, start_res_arg)
+        interrupt = progress.interrupt
+        config = self.config
 
         coarse_transform = None
         if preserve_coarse_transform:
@@ -301,8 +189,8 @@ class Pipeline:
             from hi3d_sparc3d.pipelines import sparc3d_pipeline as sp
 
             saved_budgets, saved_faces = sp.PASS_BUDGETS, sp.TARGET_FACE_COUNTS
-            sp.PASS_BUDGETS = tuple(int(v * self.token_scale) for v in saved_budgets)
-            sp.TARGET_FACE_COUNTS = (self.face_target,) * 3
+            sp.PASS_BUDGETS = tuple(int(v * config.token_scale) for v in saved_budgets)
+            sp.TARGET_FACE_COUNTS = (config.face_target,) * 3
             timings = {}
             peak_mb = {}
             overall_peak = 0.0
@@ -310,7 +198,7 @@ class Pipeline:
             started = time.perf_counter()
             try:
                 pipe = self._load(interrupt)
-                pipe.progress_callback = on_progress
+                pipe.progress_callback = progress
                 for name in ("_adaptive_voxelize", "_sample_latents", "_decode_latents", "_extract_mesh", "_postprocess_mesh"):
                     original = getattr(pipe, name)
                     originals[name] = original
@@ -354,12 +242,12 @@ class Pipeline:
                         }
                 report = {
                     "status": "succeeded",
-                    "layout": self.layout,
-                    "sparse": self.sparse_backend,
-                    "attention": self.attention_backend,
-                    "accel": self.accel_mode,
-                    "scheduler": self.scheduler_name,
-                    "weight_dtype": self.weight_dtype,
+                    "layout": config.layout,
+                    "sparse": config.sparse_backend,
+                    "attention": config.attention_backend,
+                    "accel": config.accel_mode,
+                    "scheduler": config.scheduler_name,
+                    "weight_dtype": config.weight_dtype,
                     "resolution": result.resolution,
                     "start_resolution": 64 if start_res_arg is None else start_res_arg,
                     "steps": steps,
@@ -371,10 +259,10 @@ class Pipeline:
                     "faces": int(len(result.mesh.faces)),
                     "seconds": round(time.perf_counter() - started, 2),
                     "peak_allocated_mb": overall_peak,
-                    "offload": self.offload,
+                    "offload": config.offload,
                     "torch": torch.__version__,
-                    "token_scale": self.token_scale,
-                    "face_target": self.face_target,
+                    "token_scale": config.token_scale,
+                    "face_target": config.face_target,
                     "stage_seconds": timings,
                     "stage_peak_mb": peak_mb,
                 }
@@ -388,6 +276,6 @@ class Pipeline:
                 if self._pipe is not None:
                     self._pipe.progress_callback = None
                 sp.PASS_BUDGETS, sp.TARGET_FACE_COUNTS = saved_budgets, saved_faces
-                if not self.keep_loaded:
+                if not config.keep_loaded:
                     self.release()
                 mm.soft_empty_cache()
