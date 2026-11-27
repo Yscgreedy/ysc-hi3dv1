@@ -19,6 +19,20 @@ _CACHE_LOCK = threading.Lock()
 _RUN_LOCK = threading.Lock()
 
 
+def _drop_backends():
+    """Undo the process-wide backend swaps once no cached pipeline still needs them.
+
+    attention.py rewrites the model attention hooks and sparse.py replaces spconv in
+    sys.modules; both stay live while a cached pipeline can still run, because the
+    1024 transformer is built lazily during the run and binds whatever is live then.
+    """
+    with _CACHE_LOCK:
+        if _CACHE:
+            return
+    sparse.uninstall()
+    attention.restore()
+
+
 def default_root():
     import folder_paths
 
@@ -150,20 +164,34 @@ class Pipeline:
             with _CACHE_LOCK:
                 _CACHE.clear()
 
-    def _load(self, interrupt):
-        import torch
-        import comfy.model_management as mm
-        from hi3d_sparc3d.pipelines.sparc3d_pipeline import Sparc3DPipeline
+    def _cache_key(self):
+        """Identity of a loaded pipeline; its attention backend is part of it."""
+        return (
+            str(self.root), self.layout, self.sparse_backend, self.attention_backend,
+            self.accel_mode, self.offload, self.scheduler_name, self.weight_dtype,
+        )
 
+    def _load(self, interrupt):
         self._install_backend()
         attention.install(self.attention_backend)
-        key = (str(self.root), self.layout, self.sparse_backend, self.attention_backend, self.accel_mode, self.offload, self.scheduler_name, self.weight_dtype)
+        key = self._cache_key()
         with _CACHE_LOCK:
             cached = _CACHE.get(key)
             if cached is not None:
                 print("[Hi3D] reuse cached pipeline", flush=True)
                 self._pipe = cached
                 return cached
+        try:
+            return self._build(key, interrupt)
+        except BaseException:
+            _drop_backends()
+            raise
+
+    def _build(self, key, interrupt):
+        import torch
+        import comfy.model_management as mm
+        from hi3d_sparc3d.pipelines.sparc3d_pipeline import Sparc3DPipeline
+
         require = weights.missing(self.root, self.layout)
         if require:
             raise FileNotFoundError("Hi3D weights incomplete: " + ", ".join(require[:4]))
@@ -231,6 +259,7 @@ class Pipeline:
             print("[Hi3D] release warning: " + str(error), flush=True)
         del pipe
         gc.collect()
+        _drop_backends()
 
     def refine(self, image, coarse, resolution, steps, seed,
                start_resolution="auto", preserve_coarse_transform=False,

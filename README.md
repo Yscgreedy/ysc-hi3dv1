@@ -167,6 +167,17 @@ Hi3D 只用到子流形 3×3×3 稀疏卷积，插件自带纯 PyTorch 实现（
 
 `auto` 和 `spconv` 都会尽量用真 spconv；`spconv` 装不上时提示一次并改用纯 PyTorch 实现。
 
+### 后端钩子的生命周期
+
+`attention` 和 `sparse_backend` 都是进程级钩子：前者改的是模型模块里的 `_flash_attn`，
+后者替换 `sys.modules` 里的 `spconv` 四个名字。两者都由管线生命周期托管：
+
+- 缓存键包含 attention 后端，换后端就是一次 cache miss，不会复用按旧后端建好的管线；
+- 缓存命中也先重装一次后端的钩子，缓存中的管线只在它自己的后端下运行；
+- 最后一个缓存管线 `release()` 时还原钩子（`attention.restore()` + `sparse.uninstall()`），
+  加载失败也走同一条还原路径；
+- `keep_loaded=true` 期间钩子保持安装，因为 1024 transformer 是运行中懒加载的。
+
 ### 实测（RTX 4060 Laptop 8GB）
 
 端到端耗时，512 / 25 步与 1024 / 25 步：

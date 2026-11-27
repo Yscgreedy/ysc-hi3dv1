@@ -177,12 +177,48 @@ def resolve(name):
     raise ValueError("unknown attention backend: " + str(name))
 
 
+_ORIGINAL = None
+"""Functions the model modules were imported with, kept from the first install."""
+
+_APPLIED = None
+"""Implementation currently bound to the hooks; re-installing it rewrites nothing."""
+
+
 def install(name):
-    """Point the model attention hooks at the requested backend."""
+    """Point the model attention hooks at the requested backend.
+
+    ``resolve`` keeps its behaviour: a missing flash-attn or sageattention still
+    resolves or falls back exactly as before. The first call records the functions
+    the model modules were imported with, so :func:`restore` can hand the process back.
+    """
+    global _ORIGINAL, _APPLIED
     from hi3d_sparc3d.models.autoencoders import blocks
     from hi3d_sparc3d.nn.sparse.attention import full_attn
 
     impl, resolved = resolve(name)
+    if _APPLIED is impl:
+        return resolved
+    if _ORIGINAL is None:
+        _ORIGINAL = (full_attn._flash_attn, blocks._flash_attn)
     full_attn._flash_attn = lambda: impl
     blocks._flash_attn = lambda: impl
+    _APPLIED = impl
     return resolved
+
+
+def restore():
+    """Undo :func:`install`, putting the hooks back on their imported functions.
+
+    Returns:
+        Whether an install was in effect.
+    """
+    global _ORIGINAL, _APPLIED
+    if _ORIGINAL is None:
+        return False
+    from hi3d_sparc3d.models.autoencoders import blocks
+    from hi3d_sparc3d.nn.sparse.attention import full_attn
+
+    full_attn._flash_attn, blocks._flash_attn = _ORIGINAL
+    _ORIGINAL = None
+    _APPLIED = None
+    return True
