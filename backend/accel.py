@@ -6,7 +6,6 @@ import os
 
 def ensure_msvc():
     """Make cl.exe and the MSVC environment visible to Triton on Windows."""
-    import glob
     import shutil
     import subprocess
     from pathlib import Path
