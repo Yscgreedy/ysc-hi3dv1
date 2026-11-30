@@ -3,6 +3,14 @@
 在 ComfyUI 里跑 Hi3D v1.0 几何精修：给一张参考图和同一物体的粗模，输出细节更多的网格。
 官方 SPARC3D 推理实现以源码形式内置在 `hi3d_sparc3d/`（独立包名，不与其他插件的 `sparc3d` 冲突）。
 
+> 许可 / License：**本仓自有代码 MIT**（`LICENSE`）；MIT **不覆盖** `hi3d_sparc3d/`
+> （Hi3D Open License Agreement v1.0）与模型权重。完整清单见 `THIRD_PARTY_NOTICES.md`。
+
+## 安装 / Install
+
+把本目录放进 `ComfyUI/custom_nodes/`，按下一节的依赖清单安装 `requirements.txt`、
+准备好模型权重后重启 ComfyUI。
+
 ## 简介
 
 四个节点包住整条链路：加载模型（产出可复用的 `HI3D_PIPE`）、从 `ComfyUI/input` 读粗模、
@@ -235,10 +243,17 @@ SageAttention（`attention=sage`）：
 
 ## 许可与致谢 / License
 
-- `licenses/LICENSE`：Hi3D Open License Agreement Version 1.0（Licensor: OCEANO HK HOLDING LIMITED）。
-- `licenses/NOTICE`、`licenses/THIRD_PARTY_LICENSES.md`、`licenses/AUTHORS`：SPARC3D 的版权声明、
-  第三方清单（Microsoft TRELLIS / Pointcept PTv3 / O-CNN 为 MIT，NVIDIA FlexiCubes 为 Apache-2.0）与作者列表；
-  FlexiCubes 的全文另见 `hi3d_sparc3d/ops/flexicubes/LICENSE.txt`。
-- `hi3d_sparc3d/` 是 Hi3D v1.0 官方发布的 SPARC3D 推理实现，vendored 时保留了原始许可与修改声明。
-- 模型权重按 Hi3D Open License Agreement v1.0 分发；把它集成进商用产品或服务时，按协议第 7 节需显著展示
-  "Powered by Hi3D 1.0"。
+- **自有代码 MIT**：`__init__.py`、`nodes.py`、`runtime.py`、`pipeline_factory.py`、
+  `run_progress.py`、`backend/` 与本文档，全文见 `LICENSE`。**MIT 不覆盖** `hi3d_sparc3d/`
+  与模型权重。
+- `hi3d_sparc3d/`：Hi3D v1.0 官方发布的 SPARC3D 推理实现（上游目录 `sparc3d/`），按
+  **Hi3D Open License Agreement v1.0** 使用；全文见 `licenses/LICENSE`，Schedule 2 将其列为
+  "Included" 材料，原始声明须原样保留。
+- `licenses/NOTICE`、`licenses/THIRD_PARTY_LICENSES.md`、`licenses/AUTHORS`：上游版权声明、
+  第三方清单（Microsoft TRELLIS / Pointcept PTv3 / O-CNN 为 MIT，NVIDIA FlexiCubes 为 Apache-2.0，
+  全文另见 `hi3d_sparc3d/ops/flexicubes/LICENSE.txt`）与作者列表。
+- 模型权重不随插件分发：Hi3D v1.0 权重按 Hi3D 协议在
+  https://huggingface.co/hi3d-official/Hi3Dv1.0 获取；把它集成进商用产品或服务时，按协议第 7 节
+  需显著展示 "Powered by Hi3D 1.0"。
+- 编码器权重（DINOv2、CLIP ViT-L/14）与粗模阶段（Hunyuan3D-2mini）各自归属上游，见
+  `THIRD_PARTY_NOTICES.md`。
