@@ -1,0 +1,25 @@
+[project]
+name = "comfyui-hi3dv1"
+version = "0.1.0"
+description = "Hi3D v1.0 geometry refinement nodes for ComfyUI: a reference image plus a coarse mesh go in, a denser mesh comes out, with ComfyUI-standard weight layout and switchable sparse and attention backends."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dynamic = ["dependencies"]
+keywords = ["comfyui", "hi3d", "sparc3d", "mesh", "3d"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+]
+
+[tool.comfy]
+PublisherId = "yscgreedy"  # 必须与 ComfyUI Registry 账号名一致
+DisplayName = "ComfyUI Hi3D v1"
+requires-comfyui = ">=0.3.0"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
