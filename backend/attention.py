@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import torch
+import torch.nn.functional as F
+from torch.nn.attention import SDPBackend, sdpa_kernel
 
 
 class SDPACompat:
@@ -11,8 +13,6 @@ class SDPACompat:
 
     @classmethod
     def _context(cls, q):
-        from torch.nn.attention import SDPBackend, sdpa_kernel
-
         if cls.BACKENDS is not None:
             return sdpa_kernel(cls.BACKENDS)
         if q.is_cuda:
@@ -21,8 +21,6 @@ class SDPACompat:
 
     @classmethod
     def _run(cls, q, k, v, scale=None):
-        import torch.nn.functional as F
-
         with cls._context(q):
             return F.scaled_dot_product_attention(
                 q.transpose(0, 1)[None], k.transpose(0, 1)[None], v.transpose(0, 1)[None],
@@ -51,8 +49,6 @@ class SDPACompat:
         spans = cu_seqlens.tolist()
         lengths = [b - a for a, b in zip(spans, spans[1:])]
         if lengths and len(set(lengths)) == 1 and lengths[0] and len(lengths) > 1:
-            import torch.nn.functional as F
-
             packed = qkv.reshape(len(lengths), lengths[0], 3, *qkv.shape[2:])
             q, k, v = [packed[:, :, i].transpose(1, 2) for i in range(3)]
             with cls._context(q):
@@ -135,8 +131,6 @@ class SDPAMath(SDPACompat):
 
     @classmethod
     def _context(cls, q):
-        from torch.nn.attention import SDPBackend, sdpa_kernel
-
         return sdpa_kernel([SDPBackend.MATH])
 
 

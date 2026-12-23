@@ -166,11 +166,8 @@ class PipelineBuilder:
             for key in [k for k, v in _CACHE.items() if v is pipe]:
                 _CACHE.pop(key, None)
         try:
-            from accelerate.hooks import remove_hook_from_module
-
             for module in (pipe.conditioner, pipe.transformer_512, pipe._transformer_1024, pipe.vae):
                 if module is not None:
-                    remove_hook_from_module(module, recurse=True)
                     module.cpu()
         except Exception as error:
             print("[Hi3D] release warning: " + str(error), flush=True)

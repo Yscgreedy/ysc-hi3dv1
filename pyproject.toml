@@ -12,6 +12,14 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
 ]
 
+[project.optional-dependencies]
+spconv = [
+    "spconv-cu126==2.3.8; platform_system == 'Windows'",
+    "spconv-cu120==2.3.6; platform_system != 'Windows'",
+    "nvidia-cuda-runtime-cu12==12.6.77; platform_system == 'Windows'",
+    "nvidia-cuda-nvrtc-cu12==12.6.77; platform_system == 'Windows'",
+]
+
 [project.urls]
 Repository = "https://github.com/Yscgreedy/ysc-hi3dv1"
 Issues = "https://github.com/Yscgreedy/ysc-hi3dv1/issues"

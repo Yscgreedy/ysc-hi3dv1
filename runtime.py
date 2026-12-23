@@ -83,13 +83,18 @@ def mesh_arrays(mesh):
         if len(vertices) != 1 or len(faces) != 1:
             raise ValueError("Hi3D refines one object per execution")
         vertices, faces = vertices[0], faces[0]
-        for attr, count in (("vertex_counts", len(vertices)), ("face_counts", len(faces))):
-            counts = getattr(mesh, attr, None)
-            if counts is not None:
-                n = int(np.asarray(counts).reshape(-1)[0])
-                if not 0 < n <= count:
-                    raise ValueError("invalid vertex/face count on the batch tensor")
-                vertices, faces = vertices[:n], faces[:n]
+        v_counts = getattr(mesh, "vertex_counts", None)
+        if v_counts is not None:
+            n = int(np.asarray(v_counts).reshape(-1)[0])
+            if not 0 < n <= len(vertices):
+                raise ValueError("invalid vertex count on the batch tensor")
+            vertices = vertices[:n]
+        f_counts = getattr(mesh, "face_counts", None)
+        if f_counts is not None:
+            n = int(np.asarray(f_counts).reshape(-1)[0])
+            if not 0 < n <= len(faces):
+                raise ValueError("invalid face count on the batch tensor")
+            faces = faces[:n]
     if vertices.ndim != 2 or vertices.shape[1] != 3 or not len(vertices):
         raise ValueError("coarse mesh vertices must be a non-empty Nx3 array")
     if faces.ndim != 2 or faces.shape[1] != 3 or not len(faces):
@@ -196,8 +201,10 @@ class Pipeline:
             overall_peak = 0.0
             originals = {}
             started = time.perf_counter()
+            pipe = None
             try:
                 pipe = self._load(interrupt)
+                self._pipe = pipe
                 pipe.progress_callback = progress
                 for name in ("_adaptive_voxelize", "_sample_latents", "_decode_latents", "_extract_mesh", "_postprocess_mesh"):
                     original = getattr(pipe, name)
@@ -271,10 +278,10 @@ class Pipeline:
                 print("[Hi3D] " + json.dumps(report, ensure_ascii=False), flush=True)
                 return result.mesh, report
             finally:
-                for name, original in originals.items():
-                    setattr(pipe, name, original)
-                if self._pipe is not None:
-                    self._pipe.progress_callback = None
+                if pipe is not None:
+                    for name, original in originals.items():
+                        setattr(pipe, name, original)
+                    pipe.progress_callback = None
                 sp.PASS_BUDGETS, sp.TARGET_FACE_COUNTS = saved_budgets, saved_faces
                 if not config.keep_loaded:
                     self.release()

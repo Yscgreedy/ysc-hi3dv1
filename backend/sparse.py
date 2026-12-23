@@ -63,6 +63,7 @@ def neighbour_pairs(indices, spatial_shape):
     order = torch.argsort(keys)
     sorted_keys = keys[order]
     depth, height, width = spatial_shape
+    batch = indices[:, 0].long()
     x, y, z = indices[:, 1].long(), indices[:, 2].long(), indices[:, 3].long()
     pairs = []
     for sx, sy, sz in OFFSETS:
@@ -75,7 +76,7 @@ def neighbour_pairs(indices, spatial_shape):
         if rows.numel() == 0:
             pairs.append(None)
             continue
-        nkeys = ((indices[rows, 0].long() * depth + nx[rows]) * height + ny[rows]) * width + nz[rows]
+        nkeys = ((batch[rows] * depth + nx[rows]) * height + ny[rows]) * width + nz[rows]
         pos = torch.searchsorted(sorted_keys, nkeys).clamp(max=total - 1)
         hit = sorted_keys[pos] == nkeys
         if not bool(hit.any()):

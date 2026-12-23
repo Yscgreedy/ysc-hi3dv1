@@ -59,10 +59,11 @@ pip install -r requirements.txt
 ### 依赖
 
 必需：`torch`、`triton-windows`（Windows）/ `triton`、`numpy`、`scipy`、`trimesh`、`transformers`、
-`accelerate`、`safetensors`、`huggingface-hub`、`Pillow`、`pyfqmr`。
+`safetensors`、`Pillow`、`pyfqmr`。
 
-`requirements.txt` 另外固定了 `spconv-cu126` 和 cu12 的 `nvidia-cuda-runtime` / `nvidia-cuda-nvrtc`：
-只有 `sparse_backend=spconv`（或 `auto` 且装得上 spconv）才用得到，选 `torch` 时不依赖它们。
+`requirements.txt` 默认不再固定 `spconv` 与 CUDA 12 运行时：未安装 `spconv` 时，`sparse_backend=auto`
+会自动使用内置的纯 PyTorch 子流形稀疏卷积（`torch` 后端）。如需启用 `spconv`，可按需安装可选依赖：
+`pip install ".[spconv]"`。
 
 ## 节点 / Nodes
 

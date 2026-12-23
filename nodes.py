@@ -18,7 +18,7 @@ class Hi3Dv1Loader:
                 "model_root": ("STRING", {"default": "", "tooltip": "folder 布局填 ComfyUI/models/Hi3D（或留空自动找）。comfy 布局填 models 根目录，留空即默认。"}),
                 "layout": (["auto", "folder", "comfy"], {"default": "auto", "tooltip": "folder = models/Hi3D/{hi3d,dino,clip}；comfy = diffusion_models / vae / clip_vision 标准目录。"}),
                 "sparse_backend": (["auto", "spconv", "torch"], {"default": "auto", "tooltip": "torch = 纯 PyTorch 子流形卷积，不再需要 CUDA 12 的 spconv。"}),
-                "attention": (["auto", "sage", "flash", "sdpa", "math"], {"default": "auto", "tooltip": "sage = SageAttention INT8（本机 2.6x）；flash 需要 flash-attn；sdpa 是安全回退。"}),
+                "attention": (["auto", "sage", "flash", "sdpa", "math"], {"default": "auto", "tooltip": "sage = SageAttention INT8（算子级约 2.6x）；flash 需要 flash-attn；sdpa 是安全回退。"}),
                 "token_budget": (["100%", "75%", "50%"], {"default": "100%", "tooltip": "稀疏 token 预算缩放；越低越快，细节越少。"}),
                 "face_target": (["1M", "500k", "300k", "raw"], {"default": "1M", "tooltip": "输出面数上限；raw 跳过 pyfqmr 抽面（适合下游重拓扑）。"}),
                 "scheduler": (["heun", "euler"], {"default": "heun", "tooltip": "heun 官方二阶；euler 少一次前向，约快 30-40%。"}),
@@ -106,7 +106,10 @@ class Hi3Dv1CoarseMesh:
 
     @classmethod
     def IS_CHANGED(cls, mesh_file):
-        stat = cls._path(mesh_file).stat()
+        try:
+            stat = cls._path(mesh_file).stat()
+        except (ValueError, OSError):
+            return ""
         return f"{stat.st_size}|{stat.st_mtime_ns}"
 
     @classmethod

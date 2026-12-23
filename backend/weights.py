@@ -43,8 +43,6 @@ def comfy_paths(root=None):
 
 def detect_layout(root):
     root = Path(root)
-    if (root / "hi3d/model_index.json").is_file() and (root / "dino/model.safetensors").is_file():
-        return FOLDER_LAYOUT
     if (root / "hi3d/model_index.json").is_file():
         return FOLDER_LAYOUT
     return COMFY_LAYOUT
@@ -84,7 +82,7 @@ def _stage_encoder(weights_path, config, tag, cache_root):
     key = f"{tag}-{int(stat.st_mtime)}-{stat.st_size}"
     target = Path(cache_root) / key
     model_file = target / "model.safetensors"
-    if model_file.is_file() and model_file.stat().st_size == stat.st_size:
+    if model_file.is_file() and (target / "config.json").is_file() and model_file.stat().st_size == stat.st_size:
         return target
     if target.exists():
         shutil.rmtree(target, ignore_errors=True)
@@ -120,7 +118,6 @@ def load_components(root, layout, cache_root, scheduler_name="heun"):
     from hi3d_sparc3d.models.autoencoders.config import load_sparconv_vae
     from hi3d_sparc3d.models.conditioners.image import ImageConditioner
     from hi3d_sparc3d.models.transformers import Sparc3DTransformer, Sparc3DTransformerConfig
-    from hi3d_sparc3d.schedulers.flow_match_heun import FlowMatchHeunScheduler
 
     paths = comfy_paths(root)
     meta_512 = read_sidecar(paths["transformer_512"])
@@ -184,7 +181,7 @@ def pack(source_root, target_models, reuse_encoders=True):
     for name in ("transformer_512", "transformer_1024"):
         config = json.loads((source_root / f"hi3d/{name}/config.json").read_text(encoding="utf-8"))
         link(source_root / f"hi3d/{name}/model.safetensors", paths[name])
-        meta = {"kind": name, "config": config, "source": "t8star/Hi3d-Comfy"}
+        meta = {"kind": name, "config": config, "source": "hi3d-v1.0"}
         if name == "transformer_512":
             meta["scheduler"] = scheduler
         dump(meta, sidecar(paths[name]))

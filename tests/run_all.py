@@ -22,7 +22,10 @@ def needs_torch() -> str | None:
     return None
 
 
-NEEDS = {"test_backend_hooks.py": needs_torch}
+NEEDS = {
+    "test_backend_hooks.py": needs_torch,
+    "test_runtime_fixes.py": needs_torch,
+}
 
 
 def main() -> int:
