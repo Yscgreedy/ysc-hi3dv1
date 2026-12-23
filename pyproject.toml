@@ -12,8 +12,12 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
 ]
 
+[project.urls]
+Repository = "https://github.com/Yscgreedy/ysc-hi3dv1"
+Issues = "https://github.com/Yscgreedy/ysc-hi3dv1/issues"
+
 [tool.comfy]
-PublisherId = "yscgreedy"  # 必须与 ComfyUI Registry 账号名一致
+PublisherId = "yscgreedy"
 DisplayName = "ComfyUI Hi3D v1"
 requires-comfyui = ">=0.3.0"
 

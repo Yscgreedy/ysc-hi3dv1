@@ -8,8 +8,14 @@
 
 ## 安装 / Install
 
-把本目录放进 `ComfyUI/custom_nodes/`，按下一节的依赖清单安装 `requirements.txt`、
-准备好模型权重后重启 ComfyUI。
+```bash
+cd ComfyUI/custom_nodes
+git clone https://github.com/Yscgreedy/ysc-hi3dv1.git
+cd ysc-hi3dv1
+pip install -r requirements.txt
+```
+
+准备好模型权重后重启 ComfyUI；依赖说明见下文"前置条件"。
 
 ## 简介
 
@@ -123,7 +129,7 @@ true 时只把目标路径列出来，false 才真正建硬链接并写 sidecar�
 3. `Hi3D v1.0 · 粗模`：先把粗模放进 `<ComfyUI>/input/`，再在节点里选。
 4. `Hi3D v1.0 · 几何精修` → `SaveGLB`。
 
-现成模板：`<ComfyUI>/user/workflows/Hi3D-v1-ysc.json`，就是上面这条链（LoadImage → 加载 → 粗模 → 精修 → SaveGLB）。
+现成模板见仓库内 [workflows/Hi3D-v1-ysc.json](workflows/Hi3D-v1-ysc.json)，就是上面这条链（LoadImage → 加载 → 粗模 → 精修 → SaveGLB），拖进 ComfyUI 即可使用。
 
 ### 迁移到标准模型目录
 
@@ -137,17 +143,15 @@ true 时只把目标路径列出来，false 才真正建硬链接并写 sidecar�
 & <python.exe> -c "import sys; sys.path[:0]=[r'<ComfyUI>', r'<ComfyUI>/custom_nodes/ysc-hi3dv1']; from backend import weights; weights.pack(r'<ComfyUI>/models/Hi3D', r'<ComfyUI>/models')"
 ```
 
-示例：本机 ComfyUI 目录上一级还有一份 `hi3d/run_pack.py`，逻辑同上，但路径是写死的，只当示例看。
-
 ### 注意力后端
 
 `attention`：`auto` / `sage` / `flash` / `sdpa` / `math`
 
 - `auto`：能导入 flash-attn 就用 `flash`，否则有 sageattention 用 `sage`，都没有用 `sdpa`
 - `flash`：需要可导入的 flash-attn（Linux 或自编译 Windows 轮子）
-- `sage`：SageAttention INT8，本机 `sageattention 2.2.0+cu130torch2.9.1.post5` 自带 `sageattn_varlen`；
+- `sage`：SageAttention INT8，实测 `sageattention 2.2.0+cu130torch2.9.1.post5` 自带 `sageattn_varlen`；
   fp32 或不支持的形状会回退 sdpa，只提示一次
-- `sdpa`：PyTorch fused SDPA，Windows 默认路径（本机实测走这里）
+- `sdpa`：PyTorch fused SDPA，Windows 默认路径
 - `math`：纯 math 后端，用于排查数值问题
 
 实现是官方 `flash_attn_varlen_*` 接口的等价替换，模型侧不需要改。
@@ -160,7 +164,7 @@ true 时只把目标路径列出来，false 才真正建硬链接并写 sidecar�
   找不到或编译失败就打印原因并回落到 `off`。
 - `reduce-overhead` 会尝试 CUDA graph，只在关闭 `cpu_offload` 时有意义（节点 tooltip 原话）；
   代码里两者没有互斥检查，要自己分开用。
-- 本机 8GB 实测：`accel=off` + `cpu_offload=true` 是 512/2 步 72 s；
+- 8GB 显存实测：`accel=off` + `cpu_offload=true` 是 512/2 步 72 s；
   关掉 offload 后同一配置退到 211 s（权重常驻 7.6GB，显存压力反而更慢）。
 
 ### 稀疏卷积后端
